@@ -8,6 +8,7 @@ import qs.Common
 import qs.Services
 import qs.Widgets
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 
 PluginComponent {
     id: root
@@ -443,7 +444,7 @@ PluginComponent {
 
                     }
 
-                    DankIcon {
+                    DIcon {
                         anchors.left: parent.left
                         anchors.leftMargin: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? Math.round((parent.width - Theme.barIconSize(root.barThickness)) / 2) : Theme.spacingXS
                         anchors.verticalCenter: parent.verticalCenter
@@ -650,7 +651,7 @@ PluginComponent {
 
         active: false
 
-        sourceComponent: DankTooltip {}
+        sourceComponent: DTooltip {}
     }
 
     Loader {

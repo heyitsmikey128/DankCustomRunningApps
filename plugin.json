@@ -3,6 +3,7 @@
     "name": "Custom Running Apps",
     "description": "Flexible Custom Widget for Showing Running Apps on Dank Bar",
     "version": "1.0.0",
+    "requires_dms": ">=2.0.0",
     "compositors": ["any"],
     "author": "Michael Kushma",
     "icon": "widgets",
