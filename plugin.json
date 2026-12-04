@@ -2,11 +2,10 @@
     "id": "customRunningApps",
     "name": "Custom Running Apps",
     "description": "Flexible Custom Widget for Showing Running Apps on Dank Bar",
-    "version": "1.0.0",
-    "compositors": ["any"],
+    "version": "1.1.0",
+    "compositors": ["niri"],
     "author": "Michael Kushma",
     "icon": "widgets",
-    "firstParty": true,
     "component": "./CustomRunningApps.qml",
     "settings": "./CustomRunningAppsSettings.qml",
     "permissions": [

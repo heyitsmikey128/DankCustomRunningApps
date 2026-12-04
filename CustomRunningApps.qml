@@ -7,41 +7,105 @@ import Quickshell.Widgets
 import qs.Common
 import qs.Services
 import qs.Widgets
+import qs.DCommon.Widgets
+import qs.Modules.DBar
 import qs.Modules.Plugins
+
 
 PluginComponent {
     id: root
-    property bool blockHoverScale: false
-    property int itemPercentage: parseInt(pluginData.itemPercentage) || 100
 
+    onHoveredItemChanged: {
+        if (hoveredItem)
+            return;
+        hideTooltip();
+    }
+
+    function hideTooltip() {
+        if (tooltipLoader.item)
+            tooltipLoader.item.hide();
+        tooltipLoader.active = false;
+    }
+
+    function edgeAnchor(item, popupHeight) {
+        if (root.isVertical) {
+            const center = item.mapToItem(null, item.width / 2, item.height / 2);
+            const x = axis?.edge === "left" ? (barThickness + barSpacing + Theme.spacingXS) : (parentScreen.width - barThickness - barSpacing - Theme.spacingXS);
+            return Qt.point(x, center.y + minTooltipY);
+        }
+        const top = item.mapToItem(null, item.width / 2, 0);
+        const screenHeight = parentScreen ? parentScreen.height : Screen.height;
+        const y = axis?.edge === "bottom" ? (screenHeight - barThickness - barSpacing - Theme.spacingXS - popupHeight) : (barThickness + barSpacing + Theme.spacingXS);
+        return Qt.point(top.x, y);
+    }
+
+    // Ported from Modules/SurfaceWidgets/BarPill.qml (DMS 2.1.2), which PluginComponent doesn't inherit
+    function contextMenuAnchor() {
+        const registration = BarWidgetService.registrationForItem(root);
+        if (registration?.context?.owner?.overflowAnchor) {
+            const anchor = registration.context.surface.popupAnchor(root);
+            if (anchor) {
+                const vertical = axis?.isVertical ?? false;
+                return {
+                    x: anchor.trigger.x + (vertical ? 0 : anchor.trigger.width / 2),
+                    y: anchor.trigger.y + (vertical ? anchor.trigger.width / 2 : 0),
+                    isVertical: vertical,
+                    edge: axis?.edge ?? "top",
+                    screen: anchor.screen
+                };
+            }
+        }
+        const screen = parentScreen || Screen;
+        const vertical = axis?.isVertical ?? false;
+        const edge = axis?.edge ?? "top";
+        const gap = Math.max(Theme.spacingXS, barSpacing ?? Theme.spacingXS);
+        const edgeInset = barThickness + barSpacing + gap;
+        const globalPos = mapToGlobal(width / 2, height / 2);
+        const relativeX = globalPos.x - (screen.x || 0);
+        const relativeY = globalPos.y - (screen.y || 0);
+        if (vertical)
+            return {
+                x: edge === "left" ? edgeInset : screen.width - edgeInset,
+                y: relativeY + minTooltipY,
+                isVertical: true,
+                edge: edge,
+                screen: screen
+            };
+        return {
+            x: relativeX,
+            y: edge === "bottom" ? screen.height - edgeInset : edgeInset,
+            isVertical: false,
+            edge: edge,
+            screen: screen
+        };
+    }
+
+    //Size & Spacing
+    property int itemPercentage: parseInt(pluginData.itemPercentage) || 100
+    property int spaceBetweenItems: parseInt(pluginData.spaceBetweenItems) || 2
+
+    //Indicator Stuff
     property bool showAdditionalIndicator: pluginData.showAdditionalIndicator ?? false
-    property string indicatorType: pluginData.indicatorType || "circle" 
-    property int indicatorSize: parseInt(pluginData.indicatorSize) || 6
+    property string indicatorLocation: pluginData.indicatorLocation || "top"
+    property string indicatorType: pluginData.indicatorType || "bar"
+    property int indicatorSize: parseInt(pluginData.indicatorSize) || 4
+    property int indicatorBarSpan: parseInt(pluginData.indicatorBarSpan) || 80
     property bool showIconBackground: pluginData.showIconBackground ?? true
     property int iconBackgroundSize: pluginData.iconBackgroundSize || 110
-    property string indicatorLocation: pluginData.indicatorLocation || "bottom"
-    property int indicatorBarSpan: parseInt(pluginData.indicatorBarSpan) || 80 
-    property bool showIndicatorOnHover: pluginData.showIndicatorOnHover ?? true 
-    property bool showBackgroundOnHover: pluginData.showBackgroundOnHover ?? true 
-    
 
-    property int spaceBetweenItems: parseInt(pluginData.spaceBetweenItems) || 2
+    //Hover Stuff
+    property bool blockHoverScale: false
+    property bool showIndicatorOnHover: pluginData.showIndicatorOnHover ?? true
+    property bool showBackgroundOnHover: pluginData.showBackgroundOnHover ?? true
     property bool resizeOnHover: pluginData.resizeOnHover ?? true
-       
     property int resizePercentage: parseInt(pluginData.resizePercentage) || 125
+
     property bool expandedMode: false
     property var widgetData: null
-    property var barConfig: null
-    property bool isVertical: axis?.isVertical ?? false
-    property var axis: null
-    property string section: "left"
-    property var parentScreen
     property var hoveredItem: null
     property var topBar: null
-    property real barThickness: 4 // Injected from PluginComponent
-    property real barSpacing: 4
     property bool isAutoHideBar: false
-    readonly property real noBackground: {
+    readonly property bool noBackground: {
         if (pluginData.overrideBackground === "true") {
             return false;
         }
@@ -49,12 +113,27 @@ PluginComponent {
             return true;
         }
         else {
-            return barConfig?.noBackground;
+            return barConfig?.noBackground ?? false;
         }
     }
-    readonly property real horizontalPadding: (noBackground ?? false) ? 2 : Theme.spacingS
-    readonly property real verticalPadding: (noBackground ?? false) ? 2 : Theme.spacingS
+    readonly property real horizontalPadding: noBackground ? 2 : Theme.spacingS
+    readonly property real verticalPadding: noBackground ? 2 : Theme.spacingS
     property Item windowRoot: (Window.window ? Window.window.contentItem : null)
+
+    // Set which apps to display and where
+    readonly property var sortedToplevels: {
+        _toplevelsUpdateTrigger;
+        let toplevels = CompositorService.sortedToplevels;
+        if (!toplevels || toplevels.length === 0)
+            return [];
+        if (pluginData.whichApps === "all")
+            toplevels;
+        if (pluginData.whichApps === "workspace")
+            toplevels = CompositorService.filterCurrentWorkspace(toplevels, parentScreen?.name) || [];
+        if (pluginData.whichApps === "display")
+            toplevels = CompositorService.filterCurrentDisplay(toplevels, parentScreen?.name) || [];
+        return toplevels;
+    }
 
     readonly property real preferredItemSize: {
         const borderWidth = (barConfig?.widgetOutlineEnabled ?? false) ? (barConfig?.widgetOutlineThickness ?? 1) : 0;
@@ -82,7 +161,7 @@ PluginComponent {
                 "wingSize": 0
             };
         }
-        const barPosition = axis.edge === "left" ? 2 : (axis.edge === "right" ? 3 : (axis.edge === "top" ? 0 : 1));
+        const barPosition = axis?.edge === "left" ? 2 : (axis?.edge === "right" ? 3 : (axis?.edge === "top" ? 0 : 1));
         return SettingsData.getBarBounds(parentScreen, effectiveBarThickness, barPosition, barConfig);
     }
 
@@ -116,17 +195,9 @@ PluginComponent {
     property int _toplevelsUpdateTrigger: 0
     property int _appIdSubstitutionsTrigger: 0
 
-    readonly property var sortedToplevels: {
-        _toplevelsUpdateTrigger;
-        const toplevels = CompositorService.sortedToplevels;
-        if (!toplevels || toplevels.length === 0)
-            return [];
 
-        if (SettingsData.runningAppsCurrentWorkspace) {
-            return CompositorService.filterCurrentWorkspace(toplevels, parentScreen?.name) || [];
-        }
-        return toplevels;
-    }
+
+
 
     Connections {
         target: CompositorService
@@ -191,12 +262,12 @@ PluginComponent {
     }
 
     width: windowCount > 0 ? (isVertical ? barThickness : calculatedSize) : 0
-    height: windowCount > 0 ? (isVertical ? calculatedSize: barThickness ) : 0
+    height: windowCount > 0 ? (isVertical ? calculatedSize : barThickness) : 0
     visible: windowCount > 0
 
     Item {
         id: visualBackground
-        width: root.width 
+        width: root.width
         height: root.height
         anchors.centerIn: parent
         clip: false
@@ -206,7 +277,7 @@ PluginComponent {
             anchors.centerIn: parent
             width: (isVertical ? preferredItemSize + outlineThickness * 2 + root.verticalPadding : parent.width + outlineThickness * 2)
             height: (isVertical ? parent.height + outlineThickness * 2 : preferredItemSize + outlineThickness * 2 + root.verticalPadding)
-            radius: (noBackground ?? false) ? 0 : Theme.cornerRadius
+            radius: noBackground ? 0 : Theme.cornerRadius
             color: "transparent"
             border.width: {
                 if (barConfig?.widgetOutlineEnabled ?? false) {
@@ -238,13 +309,13 @@ PluginComponent {
             anchors.centerIn: parent
             width: (isVertical ? preferredItemSize - outlineThickness * 2 + root.verticalPadding : parent.width - outlineThickness * 2)
             height: (isVertical ? parent.height - outlineThickness * 2 : preferredItemSize - outlineThickness * 2 + root.verticalPadding)
-            radius: (noBackground ?? false) ? 0 : Theme.cornerRadius
+            radius: noBackground ? 0 : Theme.cornerRadius
             color: {
                 if (windowCount === 0) {
                     return "transparent";
                 }
 
-                if ((noBackground ?? false)) {
+                if (noBackground) {
                     return "transparent";
                 }
 
@@ -302,7 +373,7 @@ PluginComponent {
 
                 const nextWindow = windows[nextIndex];
                 if (nextWindow) {
-                    nextWindow.activate();
+                    CompositorService.activateToplevel(nextWindow);
                 }
             } else {
                 // Touchpad - accumulate small deltas
@@ -334,7 +405,7 @@ PluginComponent {
 
                     const nextWindow = windows[nextIndex];
                     if (nextWindow) {
-                        nextWindow.activate();
+                        CompositorService.activateToplevel(nextWindow);
                     }
 
                     scrollAccumulator = 0;
@@ -378,8 +449,7 @@ PluginComponent {
 
                     property string tooltipText: {
                         root._desktopEntriesUpdateTrigger;
-                        const moddedId = Paths.moddedAppId(appId);
-                        const desktopEntry = moddedId ? DesktopEntries.heuristicLookup(moddedId) : null;
+                        const desktopEntry = appId ? DesktopEntries.heuristicLookup(Paths.moddedAppId(appId)) : null;
                         const appName = appId ? Paths.getAppName(appId, desktopEntry) : "Unknown";
 
                         if (isGrouped && windowCount > 1) {
@@ -389,7 +459,6 @@ PluginComponent {
                     }
                     readonly property real visualWidth: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? root.preferredItemSize : (root.preferredItemSize + Theme.spacingXS + 120)
 
-                    
                     width: root.preferredItemSize
                     height: root.preferredItemSize
 
@@ -443,38 +512,38 @@ PluginComponent {
 
                     }
 
-                    DankIcon {
-                        anchors.left: parent.left
-                        anchors.leftMargin: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? Math.round((parent.width - Theme.barIconSize(root.barThickness)) / 2) : Theme.spacingXS
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: Theme.barIconSize(root.barThickness)
-                        name: "sports_esports"
-                        color: Theme.widgetTextColor
-                        visible: !iconImg.visible && Paths.isSteamApp(appId)
-                    }
+                    // DankIcon {
+                    //     anchors.left: parent.left
+                    //     anchors.leftMargin: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? Math.round((parent.width - Theme.barIconSize(root.barThickness)) / 2) : Theme.spacingXS
+                    //     anchors.verticalCenter: parent.verticalCenter
+                    //     size: Theme.barIconSize(root.barThickness)
+                    //     name: "sports_esports"
+                    //     color: Theme.widgetTextColor
+                    //     visible: !iconImg.visible && Paths.isSteamApp(appId)
+                    // }
 
-                    Text {
-                        anchors.centerIn: parent
-                        visible: !iconImg.visible && !Paths.isSteamApp(appId)
-                        text: {
-                            root._desktopEntriesUpdateTrigger;
-                            if (!appId)
-                                return "?";
+                    // Text {
+                    //     anchors.centerIn: parent
+                    //     visible: !iconImg.visible && !Paths.isSteamApp(appId)
+                    //     text: {
+                    //         root._desktopEntriesUpdateTrigger;
+                    //         if (!appId)
+                    //             return "?";
 
-                            const moddedId = Paths.moddedAppId(appId);
-                            const desktopEntry = DesktopEntries.heuristicLookup(moddedId);
-                            const appName = Paths.getAppName(appId, desktopEntry);
-                            return appName.charAt(0).toUpperCase();
-                        }
-                        font.pixelSize: 10
-                        color: Theme.widgetTextColor
-                    }
+                    //         const moddedId = Paths.moddedAppId(appId);
+                    //         const desktopEntry = DesktopEntries.heuristicLookup(moddedId);
+                    //         const appName = Paths.getAppName(appId, desktopEntry);
+                    //         return appName.charAt(0).toUpperCase();
+                    //     }
+                    //     font.pixelSize: 4
+                    //     color: Theme.widgetTextColor
+                    // }
 
                     //Indicator
                     Rectangle {
 
-                        property real xPos: .5 
-                        property real yPos: (root.indicatorLocation==="top") ? 0 : 1
+                        property real xPos: .5
+                        property real yPos: (root.indicatorLocation === "top") ? 0 : 1
 
                         x: (parent.width  - width)  * xPos
                         y: (parent.height - height) * yPos
@@ -491,37 +560,38 @@ PluginComponent {
                         }
                         radius: {
                             if (root.indicatorType === "circle") {
-                                return width / 2  ;
+                                return width / 2;
                             }
                             return 2;
                         }
                         color: {
                             if (isFocused && root.showAdditionalIndicator) {
-                                return "white";
+                                return Theme.primary;
                             }
-                            return root.showIndicatorOnHover && mouseArea.containsMouse ? "white" : "transparent";
-                        }  
-                    } 
-
-                    Rectangle {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? -2 : 2
-                        anchors.bottomMargin: -2
-                        width: 14
-                        height: 14
-                        radius: 7
-                        color: Theme.primary
-                        visible: isGrouped && windowCount > 1
-                        z: 10
-
-                        StyledText {
-                            anchors.centerIn: parent
-                            text: windowCount > 9 ? "9+" : windowCount
-                            font.pixelSize: 9
-                            color: Theme.surface
+                            return root.showIndicatorOnHover && mouseArea.containsMouse ? Theme.primary : "transparent";
                         }
                     }
+
+                    // Non-Compact Mode, No use currently
+                    // Rectangle {
+                    //     anchors.right: parent.right
+                    //     anchors.bottom: parent.bottom
+                    //     anchors.rightMargin: (widgetData?.runningAppsCompactMode !== undefined ? widgetData.runningAppsCompactMode : SettingsData.runningAppsCompactMode) ? -2 : 2
+                    //     anchors.bottomMargin: -2
+                    //     width: 28
+                    //     height: 28
+                    //     radius: 7
+                    //     color: Theme.primary
+                    //     visible: isGrouped && windowCount > 1
+                    //     z: 10
+
+                    //     StyledText {
+                    //         anchors.centerIn: parent
+                    //         text: windowCount > 9 ? "9+" : windowCount
+                    //         font.pixelSize: 9
+                    //         color: Theme.surface
+                    //     }
+                    // }
 
                     StyledText {
                         anchors.left: iconImg.right
@@ -559,85 +629,37 @@ PluginComponent {
                                         }
                                     }
                                     const nextIndex = (currentIndex + 1) % groupData.windows.length;
-                                    groupData.windows[nextIndex].toplevel.activate();
+                                    CompositorService.activateToplevel(groupData.windows[nextIndex].toplevel);
                                 } else if (toplevelObject) {
-                                    toplevelObject.activate();
+                                    // Built-in widget uses CompositorService.toggleToplevel(toplevelObject),
+                                    // which also minimizes an already-focused window.
+                                    CompositorService.activateToplevel(toplevelObject);
                                 }
                             } else if (mouse.button === Qt.RightButton) {
-                                if (tooltipLoader.item) {
-                                    tooltipLoader.item.hide();
-                                }
-                                tooltipLoader.active = false;
-
-                                windowContextMenuLoader.active = true;
-                                if (windowContextMenuLoader.item) {
-                                    windowContextMenuLoader.item.currentWindow = toplevelObject;
-                                    // Pass bar context
-                                    windowContextMenuLoader.item.triggerBarConfig = root.barConfig;
-                                    windowContextMenuLoader.item.triggerBarPosition = root.axis.edge === "left" ? 2 : (root.axis.edge === "right" ? 3 : (root.axis.edge === "top" ? 0 : 1));
-                                    windowContextMenuLoader.item.triggerBarThickness = root.barThickness;
-                                    windowContextMenuLoader.item.triggerBarSpacing = root.barSpacing;
-                                    if (root.isVertical) {
-                                        const globalPos = delegateItem.mapToGlobal(delegateItem.width / 2, delegateItem.height / 2);
-                                        const screenX = root.parentScreen ? root.parentScreen.x : 0;
-                                        const screenY = root.parentScreen ? root.parentScreen.y : 0;
-                                        const relativeY = globalPos.y - screenY;
-                                        // Add minTooltipY offset to account for top bar
-                                        const adjustedY = relativeY + root.minTooltipY;
-                                        const xPos = root.axis?.edge === "left" ? (root.barThickness + root.barSpacing + Theme.spacingXS) : (root.parentScreen.width - root.barThickness - root.barSpacing - Theme.spacingXS);
-                                        windowContextMenuLoader.item.showAt(xPos, adjustedY, true, root.axis?.edge);
-                                    } else {
-                                        const globalPos = delegateItem.mapToGlobal(delegateItem.width / 2, 0);
-                                        const screenX = root.parentScreen ? root.parentScreen.x : 0;
-                                        const relativeX = globalPos.x - screenX;
-                                        const screenHeight = root.parentScreen ? root.parentScreen.height : Screen.height;
-                                        const isBottom = root.axis?.edge === "bottom";
-                                        const yPos = isBottom ? (screenHeight - root.barThickness - root.barSpacing - 32 - Theme.spacingXS) : (root.barThickness + root.barSpacing + Theme.spacingXS);
-                                        windowContextMenuLoader.item.showAt(relativeX, yPos, false, root.axis?.edge);
-                                    }
-                                }
+                                root.openContextMenu(toplevelObject, delegateItem);
                             } else if (mouse.button === Qt.MiddleButton) {
-                                if (toplevelObject) {
-                                    if (typeof toplevelObject.close === "function") {
-                                        toplevelObject.close();
-                                    }
-                                }
+                                if (typeof toplevelObject?.close === "function")
+                                    toplevelObject.close();
                             }
                         }
                         onEntered: {
-                            if (!pressed) delegateItem.hovering = true;
+                            if (!pressed)
+                                delegateItem.hovering = true;
                             root.hoveredItem = delegateItem;
                             tooltipLoader.active = true;
-                            if (tooltipLoader.item) {
-                                if (root.isVertical) {
-                                    const globalPos = delegateItem.mapToGlobal(delegateItem.width / 2, delegateItem.height / 2);
-                                    const screenX = root.parentScreen ? root.parentScreen.x : 0;
-                                    const screenY = root.parentScreen ? root.parentScreen.y : 0;
-                                    const relativeY = globalPos.y - screenY;
-                                    const tooltipX = root.axis?.edge === "left" ? (Theme.barHeight + (barConfig?.spacing ?? 4) + Theme.spacingXS) : (root.parentScreen.width - Theme.barHeight - (barConfig?.spacing ?? 4) - Theme.spacingXS);
-                                    const isLeft = root.axis?.edge === "left";
-                                    const adjustedY = relativeY + root.minTooltipY;
-                                    const finalX = screenX + tooltipX;
-                                    tooltipLoader.item.show(delegateItem.tooltipText, finalX, adjustedY, root.parentScreen, isLeft, !isLeft);
-                                } else {
-                                    const globalPos = delegateItem.mapToGlobal(delegateItem.width / 2, delegateItem.height);
-                                    const screenHeight = root.parentScreen ? root.parentScreen.height : Screen.height;
-                                    const isBottom = root.axis?.edge === "bottom";
-                                    const tooltipY = isBottom ? (screenHeight - Theme.barHeight - (barConfig?.spacing ?? 4) - Theme.spacingXS - 35) : (Theme.barHeight + (barConfig?.spacing ?? 4) + Theme.spacingXS);
-                                    tooltipLoader.item.show(delegateItem.tooltipText, globalPos.x, tooltipY, root.parentScreen, false, false);
-                                }
-                            }
+
+                            if (!tooltipLoader.item)
+                                return;
+                            const anchor = root.edgeAnchor(delegateItem, 35);
+                            const alignLeft = root.isVertical && root.axis?.edge === "left";
+                            const alignRight = root.isVertical && root.axis?.edge !== "left";
+                            tooltipLoader.item.show(delegateItem.tooltipText, anchor.x, anchor.y, root.parentScreen, alignLeft, alignRight);
                         }
                         onExited: {
-                            if (!pressed) delegateItem.hovering = false;
-                            if (root.hoveredItem === delegateItem) {
+                            if (!pressed)
+                                delegateItem.hovering = false;
+                            if (root.hoveredItem === delegateItem)
                                 root.hoveredItem = null;
-                                if (tooltipLoader.item) {
-                                    tooltipLoader.item.hide();
-                                }
-
-                                tooltipLoader.active = false;
-                            }
                         }
                     }
                 }
@@ -650,143 +672,85 @@ PluginComponent {
 
         active: false
 
-        sourceComponent: DankTooltip {}
+        sourceComponent: DTooltip {}
     }
 
-    Loader {
-        id: windowContextMenuLoader
-        active: false
-        sourceComponent: PanelWindow {
-            id: contextMenuWindow
+    function menuAnchorFor(item) {
+        const anchor = root.contextMenuAnchor();
+        const center = item.mapToGlobal(item.width / 2, item.height / 2);
+        if (anchor.isVertical)
+            anchor.y = center.y - (anchor.screen.y || 0) + root.minTooltipY;
+        else
+            anchor.x = center.x - (anchor.screen.x || 0);
+        return anchor;
+    }
 
-            property var currentWindow: null
-            property bool isVisible: false
-            property point anchorPos: Qt.point(0, 0)
-            property bool isVertical: false
-            property string edge: "top"
+    function openContextMenu(toplevelObject, item) {
+        root.hideTooltip();
+        windowContextMenu.currentWindow = toplevelObject ?? null;
+        windowContextMenu.openFromBar(item ? root.menuAnchorFor(item) : root.contextMenuAnchor());
+    }
 
-            // New properties for bar context
-            property int triggerBarPosition: (SettingsData.barConfigs[0]?.position ?? SettingsData.Position.Top)
-            property real triggerBarThickness: 0
-            property real triggerBarSpacing: 0
-            property var triggerBarConfig: null
+    DContextMenu {
+        id: windowContextMenu
 
-            readonly property real effectiveBarThickness: {
-                if (triggerBarThickness > 0 && triggerBarSpacing > 0) {
-                    return triggerBarThickness + triggerBarSpacing;
-                }
-                return Math.max(26 + (barConfig?.innerPadding ?? 4) * 0.6, Theme.barHeight - 4 - (8 - (barConfig?.innerPadding ?? 4))) + (barConfig?.spacing ?? 4);
-            }
+        property var currentWindow: null
 
-            property var barBounds: {
-                if (!contextMenuWindow.screen || !triggerBarConfig) {
-                    return {
-                        "x": 0,
-                        "y": 0,
-                        "width": 0,
-                        "height": 0,
-                        "wingSize": 0
-                    };
-                }
-                return SettingsData.getBarBounds(contextMenuWindow.screen, effectiveBarThickness, triggerBarPosition, triggerBarConfig);
-            }
-
-            property real barY: barBounds.y
-
-            function showAt(x, y, vertical, barEdge) {
-                screen = root.parentScreen;
-                anchorPos = Qt.point(x, y);
-                isVertical = vertical ?? false;
-                edge = barEdge ?? "top";
-                isVisible = true;
-                visible = true;
-            }
-
-            function close() {
-                isVisible = false;
-                visible = false;
-                windowContextMenuLoader.active = false;
-            }
-
-            implicitWidth: 100
-            implicitHeight: 40
-            visible: false
-            color: "transparent"
-
-            WlrLayershell.layer: WlrLayershell.Overlay
-            WlrLayershell.exclusiveZone: -1
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-            anchors {
-                top: true
-                left: true
-                right: true
-                bottom: true
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: contextMenuWindow.close()
-            }
-
-            Rectangle {
-                x: {
-                    if (contextMenuWindow.isVertical) {
-                        if (contextMenuWindow.edge === "left") {
-                            return Math.min(contextMenuWindow.width - width - 10, contextMenuWindow.anchorPos.x);
-                        } else {
-                            return Math.max(10, contextMenuWindow.anchorPos.x - width);
-                        }
-                    } else {
-                        const left = 10;
-                        const right = contextMenuWindow.width - width - 10;
-                        const want = contextMenuWindow.anchorPos.x - width / 2;
-                        return Math.max(left, Math.min(right, want));
+        layerNamespace: "dms:running-apps-context-menu"
+        menuItems: {
+            const items = [];
+            if (CompositorService.canMinimize(currentWindow))
+                items.push({
+                    type: "item",
+                    icon: currentWindow?.minimized ? "open_in_full" : "minimize",
+                    text: currentWindow?.minimized ? I18n.tr("Restore") : I18n.tr("Minimize"),
+                    action: () => {
+                        const targetWindow = windowContextMenu.currentWindow;
+                        if (!targetWindow)
+                            return;
+                        if (targetWindow.minimized)
+                            CompositorService.activateToplevel(targetWindow);
+                        else
+                            targetWindow.minimized = true;
                     }
-                }
-                y: {
-                    if (contextMenuWindow.isVertical) {
-                        const top = Math.max(barY, 10);
-                        const bottom = contextMenuWindow.height - height - 10;
-                        const want = contextMenuWindow.anchorPos.y - height / 2;
-                        return Math.max(top, Math.min(bottom, want));
-                    } else {
-                        return contextMenuWindow.anchorPos.y;
-                    }
-                }
-                width: 100
-                height: 32
-                color: Theme.withAlpha(Theme.surfaceContainer, Theme.popupTransparency)
-                radius: Theme.cornerRadius
-                border.width: 1
-                border.color: Qt.rgba(Theme.outline.r, Theme.outline.g, Theme.outline.b, 0.12)
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: parent.radius
-                    color: closeMouseArea.containsMouse ? Theme.widgetBaseHoverColor : "transparent"
-                }
-
-                StyledText {
-                    anchors.centerIn: parent
-                    text: I18n.tr("Close")
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.widgetTextColor
-                }
-
-                MouseArea {
-                    id: closeMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (contextMenuWindow.currentWindow) {
-                            contextMenuWindow.currentWindow.close();
-                        }
-                        contextMenuWindow.close();
-                    }
-                }
+                });
+            const scratchpad = CompositorService.windowScratchpadName(currentWindow);
+            if (scratchpad)
+                items.push({
+                    type: "item",
+                    icon: "outbox",
+                    text: I18n.tr("Move out of scratchpad", "window context menu action, brings the window back from the special workspace"),
+                    action: () => CompositorService.moveWindowOutOfSpecial(windowContextMenu.currentWindow)
+                });
+            for (const name of scratchpad ? [] : CompositorService.specialWorkspaceNames) {
+                items.push({
+                    type: "item",
+                    icon: "inbox",
+                    text: name === "special" ? I18n.tr("Move to scratchpad", "window context menu action, sends the window to the unnamed special workspace") : I18n.tr("Move to scratchpad: %1", "%1 is the named special workspace").arg(name),
+                    action: () => CompositorService.moveWindowToSpecial(windowContextMenu.currentWindow, name)
+                });
             }
+            items.push({
+                type: "item",
+                icon: "close",
+                text: I18n.tr("Close"),
+                isDestructive: true,
+                action: () => windowContextMenu.currentWindow?.close()
+            });
+            return items;
+        }
+        onOpenStateChanged: {
+            const screenName = root.parentScreen?.name;
+            if (!screenName)
+                return;
+            if (openState)
+                TrayMenuManager.registerMenu(screenName, windowContextMenu.contextWindow);
+            else
+                TrayMenuManager.unregisterMenu(screenName);
+        }
+        Component.onDestruction: {
+            if (openState && root.parentScreen?.name)
+                TrayMenuManager.unregisterMenu(root.parentScreen.name);
         }
     }
 }

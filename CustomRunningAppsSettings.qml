@@ -7,6 +7,33 @@ PluginSettings {
     id: root
     pluginId: "customRunningApps"
 
+    //APP SETTINGS//
+
+    Rectangle {
+        height: 4
+        width: parent.width
+        color: Theme.withAlpha(Theme.surfaceText, 0.15)
+    }
+
+    StyledText {
+        width: parent.width
+        text: "App Settings"
+        font.pixelSize: Theme.fontSizeLarge
+        font.weight: Font.Bold
+        color: Theme.surfaceText
+    }
+
+    SelectionSetting {
+        settingKey: "whichApps"
+        label: "What Apps Should show up on the Bar"
+        options: [
+            {label: "All Running Apps", value: "all"},
+            {label: "Current Workspace Only", value: "workspace"},
+            {label: "Current Display Only", value: "display"}
+        ]
+        defaultValue: "all"
+    }
+
     //SIZE SETTINGS//
 
     Rectangle {
@@ -159,7 +186,7 @@ PluginSettings {
             {label: "Top", value: "top"},
             {label: "Bottom", value: "bottom"},
         ]
-        defaultValue: "bottom"
+        defaultValue: "top"
     }
 
     SelectionSetting {
@@ -179,7 +206,7 @@ PluginSettings {
         id: indicatorSize
         settingKey: "indicatorSize"
         label: "Indicator Size"
-        defaultValue: 8
+        defaultValue: 4
         minimum: 1
         maximum: 20
         unit: "px"
